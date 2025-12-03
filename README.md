@@ -1,8 +1,11 @@
 ## Project Setup (using uv)
 
 1. Clone the repo
-    `git clone <repo-url>`
-    `cd <repo-folder>`
+    ```
+    git clone git@github.com:colombmo/bbdata_download.git
+    
+    cd bbdata_download
+    ```
 
 2. Sync the environment with uv
     `uv sync`
