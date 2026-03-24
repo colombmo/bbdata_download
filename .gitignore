@@ -17,3 +17,6 @@ wheels/
 
 # uv stuff
 .uv/
+
+# Other stuff to ignore
+data/

@@ -109,3 +109,78 @@ class BBDataAPI:
             pass
 
         return df
+    
+
+
+import asyncio
+import aiohttp
+import pandas as pd
+import os
+import ujson
+from datetime import timedelta
+from tqdm.asyncio import tqdm # Progress bar for async
+
+class BBDataAPIAsync:
+    def __init__(self, userId=None, secret=None, max_concurrency=40):
+        self.userId = userId or os.environ.get('BBDATA_USERID')
+        self.secret = secret or os.environ.get('BBDATA_KEY')
+        self.max_concurrency = max_concurrency
+        self.headers = {'bbuser': self.userId, 'bbtoken': self.secret}
+        self.base_url = 'https://bbdata.smartlivinglab.ch/objects'
+
+    async def fetch_chunk(self, session, sem, sid, s_iso, e_iso, sname): # Removed pbar
+        url = f'{self.base_url}/{sid}/values'
+        params = {"from": s_iso, "to": e_iso}
+        
+        async with sem:
+            try:
+                async with session.get(url, params=params, timeout=60) as resp:
+                    if resp.status == 200:
+                        data = await resp.json(loads=ujson.loads)
+                        if not data: return None
+                        
+                        df = pd.DataFrame(data)
+                        df["sensor"] = sname
+                        if "timestamp" in df.columns:
+                            df["timestamp"] = pd.to_datetime(df["timestamp"])
+                            return df[["sensor", "timestamp", "value"]]
+            except Exception as e:
+                # print(f"Error fetching {sid}: {e}") # Optional: for debugging
+                return None
+        return None
+
+    async def run_download(self, sensor_ids, start_dt, end_dt, id_name_map, max_days=30, out_file="data.parquet"):
+        sem = asyncio.Semaphore(self.max_concurrency)
+        
+        # 1. Prepare work items
+        work_items = []
+        curr = start_dt
+        while curr < end_dt:
+            c_end = min(curr + timedelta(days=max_days), end_dt)
+            s_iso, e_iso = curr.isoformat(), c_end.isoformat()
+            for sid in sensor_ids:
+                work_items.append((sid, s_iso, e_iso, id_name_map.get(sid, sid)))
+            curr = c_end
+
+        async with aiohttp.ClientSession(headers=self.headers) as session:
+            # 2. Create tasks WITHOUT passing a pbar
+            tasks = [
+                self.fetch_chunk(session, sem, sid, s_iso, e_iso, sname) 
+                for sid, s_iso, e_iso, sname in work_items
+            ]
+            
+            # 3. tqdm.gather does all the progress bar work for you!
+            results = await tqdm.gather(*tasks, desc="Downloading Data")
+
+        # 4. Filter and Save
+        valid_dfs = [df for df in results if df is not None and not df.empty]
+        if valid_dfs:
+            print(f"Combining {len(valid_dfs)} chunks...")
+            pd.concat(valid_dfs, ignore_index=True).to_parquet(out_file, engine='pyarrow')
+            print(f"✅ Success: {out_file}")
+        else:
+            print("❌ No data retrieved.")
+
+# Usage:
+# api = BBDataAPIAsync(max_concurrency=50)
+# asyncio.run(api.run_download(ids, start, end, mapping))
