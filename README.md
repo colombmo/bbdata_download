@@ -1,4 +1,11 @@
-## Project Setup (using uv)
+# BBData download
+```
+Update: BBData has been stopped :( This code is now deprecated.
+```
+
+Pipeline for quick downléad of chunks of data from BBData.
+
+## Project Setup (using uv)
 
 1. Clone the repo
     ```
